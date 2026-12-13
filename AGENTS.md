@@ -203,9 +203,42 @@ system font.
 - `tools/symcheck.sh` checks the 31-character rule for external names.
 - `x11btest DATADIR FRAMES [-t MS] [-s SCRIPT] [-p FRAME -o DIR]` prints
   `F frame crc score` for each frame. On IEEE hosts it must match the C++ game
-  for every frame. On the VAX (F_float) it matches for about 1400 frames at
-  `-t 9` (VMS 7.3, Compaq C 6.4), or 556 frames (VMS 5.5-2, DEC C 5.6), then
-  the ball moves off: float rounding, not a bug.
-- A colormap of 64 cells or less (the 16 colors of a VAXstation GPX): xvideo.c
-  makes a palette from the first table picture (median cut), shares the colors
-  of the other programs, and dithers (4x4 ordered).
+  for every frame (tested: macOS, Linux gcc, HP-UX 9.07 HP C and gcc,
+  Digital UNIX 3.2G DEC C `-std1`, Tru64 5.1B Compaq C 6.5 `-std1`, AIX 4.3.3 gcc 4.2 `-mcpu=powerpc
+  -mno-fused-madd`, SunOS 4.1.4 gcc 3.0, Solaris 9 Sun C 5.8 and gcc 3.4,
+  IRIX 6.5 MIPSpro 7.4.4m `-n32 -mips3`). On the
+  VAX (F_float) it matches for about 1400 frames at `-t 9`, then the ball moves
+  1 pixel off: float rounding, not a bug.
+- clang on arm64 (macOS) fuses multiply and add at `-O`; the frames then
+  differ. Test with `-ffp-contract=off`.
+- Digital UNIX DEC C: use `-std1`. Without it (K&R mode) float math is done in
+  double, and the frames differ from frame 1450.
+- AIX gcc: the default `-mcpu=common` has no single-precision instructions, so
+  float math is done in double (and fused), and the frames differ from frame
+  1401. `-mcpu=powerpc -mno-fused-madd` fixes it. The AIX 4 and AIX 5 release
+  binaries keep the default, so they also run on POWER (RS/6000) CPUs; the
+  game plays the same, only the rounding differs.
+- Release binaries: on each system, `make x11ball x11btest`, run the test,
+  then strip x11ball. AIX 5.1 uses gcc 4.5.4 from /opt/freeware.
+- DATADIR for the test must have the `SOUND*.WAV` files too: the light show
+  timer is as long as a sound (5.0 s when the file is missing), and the frames
+  then differ from frame 557.
+- A shared colormap of 256 cells or less (an 8-bit screen, the 16 colors of a
+  VAXstation GPX): xvideo.c takes at most 64 free cells (`-colors N`), so the
+  desktop keeps the others. It fills them with a palette made from the first
+  table picture (median cut), shares the colors the other programs have, and
+  dithers (4x4 ordered). Before 2026-12-13 it took a cell for each new color,
+  and on IRIX the desktop then had no cells left and got wrong colors.
+  `-private` makes a colormap of its own; then it takes a cell for each color.
+- xmenu.c draws the menu bar (Game, Options, Help) and the message boxes
+  (About, High Scores, Keys) with Xlib in the game window, over the
+  picture: no toolkit, no other windows (VMS has XUI only). Menus and boxes
+  have their own event loops; they pass focus changes and key releases on
+  to xmain.c. Without that, 4Dwm (click to focus) sends FocusIn while the
+  menu is open, the game does not see it, and it stays paused. The game
+  runs only while its window has the focus, as on Windows. xmain.c ignores
+  focus events of window manager grabs and of the pointer, as SDL does.
+- IRIX brightens the screen (system gamma 1.7, in
+  /etc/config/system.glGammaVal), so the colors looked pale. xvideo.c darkens
+  them by the same gamma (read at start on IRIX, `-gamma G` anywhere). The
+  game core and x11btest do not see it.

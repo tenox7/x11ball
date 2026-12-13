@@ -92,7 +92,7 @@ void render_sprite_init(render_sprite *self, int visualType, gdrv_bitmap8 *bmp, 
 
 	if (!self->ZMap && self->VisualType != VisualTypes_Ball)
 	{
-		assert(0 && "Background zMap should not be used");
+		assert(self->ZMap != NULL); /* "Background zMap should not be used" */
 		self->ZMap = render_background_zmap;
 		self->ZMapOffestY = xPosition - render_zmap_offsetX;
 		self->ZMapOffestX = yPosition - render_zmap_offsetY;

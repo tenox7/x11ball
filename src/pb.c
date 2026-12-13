@@ -97,7 +97,7 @@ int pb_init(void)
 		float zMin;
 		float zScaler;
 
-		memcpy(&projMat, cameraInfo, sizeof(float) * 4 * 3);
+		memcpy(projMat, cameraInfo, sizeof(float) * 4 * 3);
 		cameraInfo += 12;
 
 		projCenterX = resInfo->TableWidth * 0.5f;

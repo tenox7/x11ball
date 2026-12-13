@@ -20,6 +20,19 @@ int xv_init(Display *dpy, int screen, int width, int height, int scale,
 void xv_put(Display *dpy, Drawable win, GC gc, const u32 *pix, int stride,
             int x, int y, int w, int h);
 
+/* Darkens the colors to the power g before they go to the screen, for a
+   system that brightens them, such as IRIX (system gamma 1.7). 1.0: no
+   change. Call it before xv_init. */
+void xv_set_gamma(double g);
+
+/* The most colormap cells to take on a shared colormap of 256 cells or
+   less (64 if not called), so the desktop keeps the others. Call it before
+   xv_init. */
+void xv_set_colors(int n);
+
+/* Draws the picture y pixels lower in the window (under the menu bar). */
+void xv_set_offset(int y);
+
 void xv_shutdown(Display *dpy);
 
 #endif

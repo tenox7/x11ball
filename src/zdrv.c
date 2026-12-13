@@ -70,7 +70,7 @@ void zdrv_paint(int width, int height, gdrv_bitmap8 *dstBmp, int dstBmpXOff, int
 	u16 *srcPtrZ, *dstPtrZ;
 	int y, x;
 
-	assert(srcBmp->BitmapType != BitmapTypes_Spliced && "Wrong bmp type");
+	assert(srcBmp->BitmapType != BitmapTypes_Spliced); /* "Wrong bmp type" */
 	if (dstBmp == render_vscreen)
 		render_MarkDirty(dstBmpXOff, dstBmpYOff, width, height);
 
@@ -109,7 +109,7 @@ void zdrv_paint_flat(int width, int height, gdrv_bitmap8 *dstBmp, int dstBmpXOff
 	u16 *zPtr;
 	int y, x;
 
-	assert(srcBmp->BitmapType != BitmapTypes_Spliced && "Wrong bmp type");
+	assert(srcBmp->BitmapType != BitmapTypes_Spliced); /* "Wrong bmp type" */
 	if (dstBmp == render_vscreen)
 		render_MarkDirty(dstBmpXOff, dstBmpYOff, width, height);
 

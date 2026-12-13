@@ -2,7 +2,7 @@
    mouse, the clock, and the drawing of the vscreen. ANSI C89 and Xlib.
 
      x11ball [-display DISPLAY] [-data DIR] [-scale N] [-mono] [-private]
-             [-demo] [-noaudio] [-reset] [-ini FILE]
+             [-colors N] [-gamma G] [-demo] [-noaudio] [-reset] [-ini FILE]
 
    The game data (PINBALL.DAT and the others) is searched in -data DIR,
    then in $X11BALL_DATA (on VMS the logical name X11BALL_DATA), then in
@@ -24,6 +24,9 @@
 #include "tpbtable.h"
 #include "ostime.h"
 #include "xvideo.h"
+#include "xmenu.h"
+#include "highscor.h"
+#include "translat.h"
 
 static Display *dpy;
 static Window win;
@@ -36,12 +39,20 @@ static u32 *shiftBuf;
 static int shiftedLast;
 static int mouseX, mouseY;
 static char title[128] = "X11BALL";
+static int menuH;      /* the height of the menu bar, 0 when hidden */
+static int clockReset; /* a menu or a box was open: its time does not count */
 
 /* plat.h */
 
 void plat_message_box(const char *caption, const char *text)
 {
-	fprintf(stderr, "x11ball: %s: %s\n", caption, text);
+	if (dpy && win && xm_ready())
+	{
+		xm_message(caption, text);
+		clockReset = 1;
+	}
+	else
+		fprintf(stderr, "x11ball: %s: %s\n", caption, text);
 }
 
 int plat_confirm(const char *caption, const char *text)
@@ -59,12 +70,28 @@ void plat_set_title(const char *text)
 		XStoreName(dpy, win, title);
 }
 
-/* The name for a new high score: the login name. */
+/* position -1: shows the table. A new high score: the name is the login
+   name. */
 int plat_high_score_dialog(int position, char *name, int nameSize, int score)
 {
 	const char *user = getenv("USER");
-	(void)position;
+	char text[5 * 48], *p = text;
+	int i;
 	(void)score;
+	if (position < 0)
+	{
+		for (i = 0; i < 5; i++)
+		{
+			if (high_score_highscore_table[i].Score > 0)
+				sprintf(p, "%d.  %.30s\t%d\n", i + 1, high_score_highscore_table[i].Name,
+				        high_score_highscore_table[i].Score);
+			else
+				sprintf(p, "%d.\t\n", i + 1);
+			p += strlen(p);
+		}
+		plat_message_box(translations_GetTranslation(Msg_HIGHSCORES_Caption), text);
+		return 1;
+	}
 	if (!user || !*user)
 		user = getenv("LOGNAME");
 	if (!user || !*user)
@@ -147,6 +174,46 @@ static void draw_shifted(void)
 	xv_put(dpy, win, gc, shiftBuf, vw, 0, 0, vw, vh);
 }
 
+static void present(void);
+
+/* The whole window again: the game picture and the menu bar. */
+static void repaint(void)
+{
+	render_SetFullDirty();
+	present();
+	if (menuH)
+		xm_draw_bar();
+}
+
+static const char keysText[] =
+	"Flippers\tZ and /\n"
+	"Plunger\tSpace\n"
+	"Bump the table\tX, . and Up\n"
+	"New game\tF2\n"
+	"Pause\tF3\n"
+	"Menu bar\tF9\n"
+	"Quit\tEsc";
+
+/* Shows the menu bar (on) or hides it, and makes the window fit. */
+static void set_menu(int on)
+{
+	XSizeHints *hints;
+	int h = on && xm_ready() ? xm_height() : 0;
+	menuH = h;
+	xv_set_offset(h);
+	hints = XAllocSizeHints();
+	if (hints)
+	{
+		hints->flags = PMinSize | PMaxSize;
+		hints->min_width = hints->max_width = vw * scale;
+		hints->min_height = hints->max_height = vh * scale + h;
+		XSetWMNormalHints(dpy, win, hints);
+		XFree((void *)hints); /* char * in old Xlib.h */
+	}
+	XResizeWindow(dpy, win, vw * scale, vh * scale + h);
+	render_SetFullDirty();
+}
+
 static void present(void)
 {
 	gdrv_bitmap8 *vs = render_vscreen;
@@ -208,7 +275,11 @@ static void handle_event(XEvent *ev)
 	{
 	case Expose:
 		if (ev->xexpose.count == 0)
+		{
 			render_SetFullDirty();
+			if (menuH)
+				xm_draw_bar();
+		}
 		break;
 	case KeyPress:
 		key = map_key(XLookupKeysym(&ev->xkey, 0));
@@ -223,10 +294,23 @@ static void handle_event(XEvent *ev)
 			game_key_up(key);
 		break;
 	case ButtonPress:
+		if (ev->xbutton.y < menuH)
+		{
+			if (ev->xbutton.button == Button1)
+			{
+				button = xm_press(ev->xbutton.x, ev->xbutton.y);
+				clockReset = 1;
+				if (button == XM_KEYS)
+					xm_message("Keys", keysText);
+				else if (button)
+					game_menu_command(button);
+			}
+			break;
+		}
 		mouseX = ev->xbutton.x;
-		mouseY = ev->xbutton.y;
+		mouseY = ev->xbutton.y - menuH;
 		button = map_button(ev->xbutton.button);
-		if (button && game_mouse_down(button, ev->xbutton.x / scale, ev->xbutton.y / scale))
+		if (button && game_mouse_down(button, mouseX / scale, mouseY / scale))
 			XGrabPointer(dpy, win, False, ButtonReleaseMask | PointerMotionMask,
 			             GrabModeAsync, GrabModeAsync, win, None, CurrentTime);
 		break;
@@ -239,13 +323,16 @@ static void handle_event(XEvent *ev)
 		break;
 	case MotionNotify:
 		mouseX = ev->xmotion.x;
-		mouseY = ev->xmotion.y;
+		mouseY = ev->xmotion.y - menuH;
 		break;
 	case FocusIn:
-		game_focus(1);
-		break;
 	case FocusOut:
-		game_focus(0);
+		/* As SDL: a grab of the window manager (a move, a global key) and
+		   the focus events for the pointer do not change the focus. */
+		if (ev->xfocus.mode == NotifyGrab || ev->xfocus.mode == NotifyUngrab ||
+		    ev->xfocus.detail == NotifyInferior || ev->xfocus.detail == NotifyPointer)
+			break;
+		game_focus(ev->type == FocusIn);
 		break;
 	case ClientMessage:
 		if ((Atom)ev->xclient.data.l[0] == wmDelete)
@@ -259,7 +346,26 @@ static void handle_event(XEvent *ev)
 static void usage(void)
 {
 	fprintf(stderr, "usage: x11ball [-display DISPLAY] [-data DIR] [-scale N] [-mono] [-private]\n"
-	                "               [-demo] [-noaudio] [-reset] [-ini FILE]\n");
+	                "               [-colors N] [-gamma G] [-demo] [-noaudio] [-reset] [-ini FILE]\n");
+}
+
+/* The gamma the system adds to the screen: IRIX brightens it (1.7 by
+   default), so the colors are darkened by as much. 1.0 elsewhere. */
+static double system_gamma(void)
+{
+#ifdef __sgi
+	FILE *f = fopen("/etc/config/system.glGammaVal", "r");
+	double g = 0.0;
+	if (f)
+	{
+		if (fscanf(f, "%lf", &g) != 1)
+			g = 0.0;
+		fclose(f);
+	}
+	if (g > 0.1 && g < 10.0)
+		return g;
+#endif
+	return 1.0;
 }
 
 /* The data directory, with the separator at the end (none on VMS). */
@@ -292,10 +398,11 @@ int main(int argc, char *argv[])
 	Visual *visual;
 	Colormap cmap;
 	XSetWindowAttributes attr;
-	XSizeHints *hints;
+	XClassHint classHint;
+	XWMHints *wmHints;
 	XGCValues gcv;
 	XEvent ev;
-	double now, lastUpdate, lastDraw, drawTime;
+	double now, lastUpdate, lastDraw, drawTime, gammaArg = 0.0;
 	float dt;
 
 	for (i = 1; i < argc; i++)
@@ -308,6 +415,10 @@ int main(int argc, char *argv[])
 			scale = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "-ini") && i + 1 < argc)
 			iniPath = argv[++i];
+		else if (!strcmp(argv[i], "-gamma") && i + 1 < argc)
+			gammaArg = atof(argv[++i]);
+		else if (!strcmp(argv[i], "-colors") && i + 1 < argc)
+			xv_set_colors(atoi(argv[++i]));
 		else if (!strcmp(argv[i], "-mono"))
 			mono = 1;
 		else if (!strcmp(argv[i], "-private"))
@@ -357,6 +468,7 @@ int main(int argc, char *argv[])
 	vw = render_vscreen->Width;
 	vh = render_vscreen->Height;
 	shiftBuf = (u32 *)xmalloc((size_t)vw * vh * sizeof(u32));
+	xv_set_gamma(gammaArg > 0.0 ? gammaArg : system_gamma());
 	if (xv_init(dpy, screen, vw, vh, scale, privateCmap, mono, &visual, &depth, &cmap))
 	{
 		fprintf(stderr, "x11ball: cannot make the image for this display\n");
@@ -371,22 +483,30 @@ int main(int argc, char *argv[])
 	win = XCreateWindow(dpy, RootWindow(dpy, screen), 0, 0, vw * scale, vh * scale, 0, depth,
 	                    InputOutput, visual,
 	                    CWBackPixel | CWBorderPixel | CWColormap | CWEventMask, &attr);
-	hints = XAllocSizeHints();
-	if (hints)
-	{
-		hints->flags = PMinSize | PMaxSize;
-		hints->min_width = hints->max_width = vw * scale;
-		hints->min_height = hints->max_height = vh * scale;
-		XSetWMNormalHints(dpy, win, hints);
-		XFree(hints);
-	}
-	XStoreName(dpy, win, title);
-	wmDelete = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
-	XSetWMProtocols(dpy, win, &wmDelete, 1);
 	gcv.foreground = WhitePixel(dpy, screen);
 	gcv.background = BlackPixel(dpy, screen);
 	gcv.graphics_exposures = False;
 	gc = XCreateGC(dpy, win, GCForeground | GCBackground | GCGraphicsExposures, &gcv);
+	/* The menu bar: black and white on a 1-bit or 16-color screen. */
+	xm_init(dpy, win, screen, cmap, mono || visual->map_entries <= 64, repaint, handle_event);
+	set_menu(options_Options.ShowMenu);
+	classHint.res_name = "x11ball";
+	classHint.res_class = "X11ball";
+	XSetClassHint(dpy, win, &classHint);
+	/* OpenLook and some other window managers give the keyboard only to a
+	   window that asks for it. */
+	wmHints = XAllocWMHints();
+	if (wmHints)
+	{
+		wmHints->flags = InputHint | StateHint;
+		wmHints->input = True;
+		wmHints->initial_state = NormalState;
+		XSetWMHints(dpy, win, wmHints);
+		XFree((void *)wmHints);
+	}
+	XStoreName(dpy, win, title);
+	wmDelete = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
+	XSetWMProtocols(dpy, win, &wmDelete, 1);
 	XMapWindow(dpy, win);
 
 	fullscrn_SetWindowSize(vw, vh);
@@ -403,6 +523,14 @@ int main(int argc, char *argv[])
 		os_clear_input(dpy);
 		if (quitFlag)
 			break;
+		if (clockReset)
+		{
+			lastUpdate = os_now_ms();
+			clockReset = 0;
+		}
+		/* F9 or the Options menu */
+		if ((options_Options.ShowMenu ? xm_height() : 0) != menuH)
+			set_menu(options_Options.ShowMenu);
 
 		now = os_now_ms();
 		if (now - lastUpdate >= game_TargetFrameTime)
@@ -414,7 +542,7 @@ int main(int argc, char *argv[])
 			if (game_mouse_captured &&
 			    game_mouse_move(mouseX, mouseY, vw * scale, vh * scale, &wx, &wy))
 			{
-				XWarpPointer(dpy, None, win, 0, 0, 0, 0, wx, wy);
+				XWarpPointer(dpy, None, win, 0, 0, 0, 0, wx, wy + menuH);
 				mouseX = wx;
 				mouseY = wy;
 			}

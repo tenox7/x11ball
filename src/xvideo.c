@@ -15,8 +15,7 @@ static int ownCmap;
 static unsigned long rtab[256], gtab[256], btab[256];
 static unsigned long *ctab;
 static unsigned char *cknown;
-static unsigned long blackPix, whitePix;
-static int hostLsb;
+static unsigned long blackPix;
 /* Mono: a brighter curve, so that the dark table shows in the dither. */
 static unsigned char monoCurve[256];
 
@@ -25,6 +24,34 @@ static unsigned long apix[MAXCOLORS];
 static int ared[MAXCOLORS], agreen[MAXCOLORS], ablue[MAXCOLORS];
 static int nalloc;
 static Display *xdpy;
+
+/* The gamma table: identity unless xv_set_gamma was called. */
+static unsigned char gam[256];
+static int gamOn;
+
+/* The picture starts this many pixels from the top of the window. */
+static int dstY;
+
+void xv_set_offset(int y)
+{
+	dstY = y;
+}
+
+void xv_set_gamma(double g)
+{
+	int i;
+	gamOn = g > 0.0 && (g < 0.99 || g > 1.01);
+	for (i = 0; i < 256; i++)
+		gam[i] = (unsigned char)(gamOn ? 255.0 * pow(i / 255.0, g) + 0.5 : i);
+}
+
+static u32 gam_color(u32 c)
+{
+	if (!gamOn)
+		return c;
+	return (c & 0xFF000000UL) | (u32)gam[c >> 16 & 0xFF] << 16 | (u32)gam[c >> 8 & 0xFF] << 8 |
+		(u32)gam[c & 0xFF];
+}
 
 static const unsigned char bayer[4][4] = {
 	{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
@@ -91,11 +118,19 @@ static unsigned long cmap_pixel(u32 c)
 	return ctab[key];
 }
 
-/* A small colormap (64 cells or less, such as the 16 colors of a VAXstation
-   GPX): the free cells get the main colors of the first table picture
-   (median cut), the colors other programs share are used too, and an
-   ordered dither shows the colors between them. */
+/* A colormap shared with other programs (256 cells or less, such as an
+   8-bit screen or the 16 colors of a VAXstation GPX): at most maxCells free
+   cells get the main colors of the first table picture (median cut), so the
+   desktop keeps the other cells. The colors other programs share are used
+   too, and an ordered dither shows the colors between them. */
 #define SMALLMAP 64
+#define PALMAX 254 /* dtab keeps 255 for "not known" */
+static int maxCells = 64;
+
+void xv_set_colors(int n)
+{
+	maxCells = n < 2 ? 2 : n > PALMAX ? PALMAX : n;
+}
 static int smallMap, palReady, spread, mapEntries;
 static unsigned char *dtab; /* 16 dither steps x 32768 colors: palette index, 255 = not known */
 static unsigned long *hist;
@@ -123,7 +158,7 @@ static int has_color(int r, int g, int b)
 
 static void add_color(XColor *xc)
 {
-	if (nalloc >= SMALLMAP || has_color(xc->red >> 8, xc->green >> 8, xc->blue >> 8))
+	if (nalloc >= PALMAX || has_color(xc->red >> 8, xc->green >> 8, xc->blue >> 8))
 		return;
 	apix[nalloc] = xc->pixel;
 	ared[nalloc] = xc->red >> 8;
@@ -132,30 +167,47 @@ static void add_color(XColor *xc)
 	nalloc++;
 }
 
+/* Takes all the cells nobody has taken, into pix (entries long). Returns
+   their number. */
+static int hold_cells(int entries, unsigned long *pix)
+{
+	int lo = 0, hi = entries, mid;
+	if (visClass != PseudoColor && visClass != GrayScale)
+		return 0;
+	while (lo < hi)
+	{
+		mid = (lo + hi + 1) / 2;
+		if (XAllocColorCells(xdpy, colormap, False, NULL, 0, pix, (unsigned int)mid))
+		{
+			XFreeColors(xdpy, colormap, pix, mid, 0);
+			lo = mid;
+		}
+		else
+			hi = mid - 1;
+	}
+	if (lo > 0 && !XAllocColorCells(xdpy, colormap, False, NULL, 0, pix, (unsigned int)lo))
+		lo = 0;
+	return lo;
+}
+
 /* The number of cells nobody has taken. */
 static int free_cells(int entries)
 {
-	unsigned long pix[SMALLMAP];
-	int n;
-	if (visClass != PseudoColor && visClass != GrayScale)
-		return 0;
-	for (n = entries; n > 0; n--)
-		if (XAllocColorCells(xdpy, colormap, False, NULL, 0, pix, (unsigned int)n))
-		{
-			XFreeColors(xdpy, colormap, pix, n, 0);
-			return n;
-		}
-	return 0;
+	unsigned long pix[256];
+	int n = hold_cells(entries, pix);
+	if (n > 0)
+		XFreeColors(xdpy, colormap, pix, n, 0);
+	return n;
 }
 
 /* Median cut of the colors in hist into at most want boxes; allocates a
    cell for each box, the box with the most pixels first. */
 static void cut_colors(int nk, int want)
 {
-	int bstart[SMALLMAP], bend[SMALLMAP], nb = 1, i, j, best, axis, lo[3], hi[3], a, range;
+	int bstart[PALMAX], bend[PALMAX], nb = 1, i, j, best, axis, lo[3], hi[3], a, range;
 	double score, bestScore, half, sum;
-	double wsum[SMALLMAP], rs, gs, bs;
-	int order[SMALLMAP];
+	double wsum[PALMAX], rs, gs, bs;
+	int order[PALMAX];
 	XColor xc;
 
 	bstart[0] = 0;
@@ -261,8 +313,10 @@ static void cut_colors(int nk, int want)
    colors (a black screen): then the next picture is tried. */
 static int make_palette(const u32 *pix, int stride, int x, int y, int w, int h)
 {
-	int entries = mapEntries, i, j, nk = 0, nfree, d, nd, dmin, k;
-	XColor cells[SMALLMAP];
+	int entries = mapEntries, i, j, nk = 0, nfree, nhold, d, nd, dmin, k;
+	XColor cells[256];
+	unsigned long held[256];
+	unsigned char isHeld[256];
 	u32 c;
 
 	if (w * h < imgW * imgH / 2)
@@ -271,7 +325,7 @@ static int make_palette(const u32 *pix, int stride, int x, int y, int w, int h)
 	for (j = 0; j < h; j++)
 		for (i = 0; i < w; i++)
 		{
-			c = pix[(y + j) * stride + x + i];
+			c = gam_color(pix[(y + j) * stride + x + i]);
 			hist[CKEY(c)]++;
 		}
 	for (i = 0; i < 32768; i++)
@@ -287,27 +341,31 @@ static int make_palette(const u32 *pix, int stride, int x, int y, int w, int h)
 	nalloc = 0;
 	nfree = free_cells(entries);
 	if (nfree > 0)
-		cut_colors(nk, nfree);
-	/* The colors of the other programs, when no cell is free: XAllocColor
-	   then only shares a cell that has the same color. */
-	if (free_cells(entries) == 0)
+		cut_colors(nk, nfree < maxCells ? nfree : maxCells);
+	/* The colors of the other programs. The free cells are held meanwhile,
+	   so XAllocColor only shares a cell that has the same color. */
+	nhold = hold_cells(entries, held);
+	memset(isHeld, 0, sizeof isHeld);
+	for (i = 0; i < nhold; i++)
+		if (held[i] < 256)
+			isHeld[held[i]] = 1;
+	for (i = 0; i < entries; i++)
+		cells[i].pixel = (unsigned long)i;
+	XQueryColors(xdpy, colormap, cells, entries);
+	for (i = 0; i < entries; i++)
 	{
-		for (i = 0; i < entries; i++)
-			cells[i].pixel = (unsigned long)i;
-		XQueryColors(xdpy, colormap, cells, entries);
-		for (i = 0; i < entries; i++)
+		if (isHeld[i] || has_color(cells[i].red >> 8, cells[i].green >> 8, cells[i].blue >> 8))
+			continue;
+		if (visClass == PseudoColor || visClass == GrayScale)
 		{
-			if (has_color(cells[i].red >> 8, cells[i].green >> 8, cells[i].blue >> 8))
+			cells[i].flags = DoRed | DoGreen | DoBlue;
+			if (!XAllocColor(xdpy, colormap, &cells[i]))
 				continue;
-			if (visClass == PseudoColor || visClass == GrayScale)
-			{
-				cells[i].flags = DoRed | DoGreen | DoBlue;
-				if (!XAllocColor(xdpy, colormap, &cells[i]))
-					continue;
-			}
-			add_color(&cells[i]);
 		}
+		add_color(&cells[i]);
 	}
+	if (nhold > 0)
+		XFreeColors(xdpy, colormap, held, nhold, 0);
 	if (!nalloc)
 		return 0;
 
@@ -353,6 +411,7 @@ static unsigned long dither_pixel(u32 c, int sx, int sy)
 
 	if (*e == 255)
 	{
+		c = gam_color(c);
 		off = (t * 2 - 15) * spread / 32;
 		r = clamp255((int)(c >> 16 & 0xFF) + off);
 		g = clamp255((int)(c >> 8 & 0xFF) + off);
@@ -380,17 +439,14 @@ int xv_init(Display *dpy, int screen, int width, int height, int scale,
 	Visual *vis = DefaultVisual(dpy, screen);
 	int dep = DefaultDepth(dpy, screen);
 	char *data;
-	int one = 1;
 
 	xdpy = dpy;
-	hostLsb = *(char *)&one == 1;
 	imgW = width;
 	imgH = height;
 	scl = scale < 1 ? 1 : scale;
 	colormap = DefaultColormap(dpy, screen);
 	ownCmap = 0;
 	blackPix = BlackPixel(dpy, screen);
-	whitePix = WhitePixel(dpy, screen);
 	visClass = vis->class;
 	isMono = mono || dep == 1;
 
@@ -430,8 +486,13 @@ int xv_init(Display *dpy, int screen, int width, int height, int scale,
 		if (!ctab || !cknown)
 			return -1;
 		mapEntries = vis->map_entries;
-		smallMap = mapEntries > 1 && mapEntries <= SMALLMAP;
 		palReady = 0;
+		if (privateCmap && (visClass == PseudoColor || visClass == GrayScale))
+		{
+			colormap = XCreateColormap(dpy, RootWindow(dpy, screen), vis, AllocNone);
+			ownCmap = 1;
+		}
+		smallMap = mapEntries > 1 && (mapEntries <= SMALLMAP || (mapEntries <= 256 && !ownCmap));
 		if (smallMap)
 		{
 			dtab = (unsigned char *)malloc(16 * 32768);
@@ -439,11 +500,6 @@ int xv_init(Display *dpy, int screen, int width, int height, int scale,
 			keys = (int *)malloc(32768 * sizeof(int));
 			if (!dtab || !hist || !keys)
 				return -1;
-		}
-		if (privateCmap && (visClass == PseudoColor || visClass == GrayScale))
-		{
-			colormap = XCreateColormap(dpy, RootWindow(dpy, screen), vis, AllocNone);
-			ownCmap = 1;
 		}
 	}
 
@@ -469,6 +525,7 @@ int xv_init(Display *dpy, int screen, int width, int height, int scale,
 
 static unsigned long pixel_of(u32 c)
 {
+	c = gam_color(c);
 	if (visClass == TrueColor || visClass == DirectColor)
 		return rtab[c >> 16 & 0xFF] | gtab[c >> 8 & 0xFF] | btab[c & 0xFF];
 	return cmap_pixel(c);
@@ -579,7 +636,7 @@ void xv_put(Display *dpy, Drawable win, GC gc, const u32 *pix, int stride,
 		put_mono(pix, stride, x, y, w, h);
 	else
 		put_rows(pix, stride, x, y, w, h);
-	XPutImage(dpy, win, gc, image, x * scl, y * scl, x * scl, y * scl, w * scl, h * scl);
+	XPutImage(dpy, win, gc, image, x * scl, y * scl, x * scl, y * scl + dstY, w * scl, h * scl);
 }
 
 void xv_shutdown(Display *dpy)

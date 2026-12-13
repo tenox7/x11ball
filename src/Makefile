@@ -2,10 +2,15 @@
 #
 # Set CC, CFLAGS and the X11 paths for your system. Examples:
 #   Linux, BSD, macOS (XQuartz) : make
-#   Solaris                     : make XLIBS="-lX11 -lsocket -lnsl"
-#   HP-UX 9/10                  : make XINC=-I/usr/include/X11R5 XLIBS="-L/usr/lib/X11R5 -lX11"
-#   SunOS 4                     : make CC=gcc
-#   AIX                         : make CC=xlc
+#   Solaris                     : make XINC=-I/usr/openwin/include \
+#                                   XLIBS="-L/usr/openwin/lib -R/usr/openwin/lib -lX11 -lsocket -lnsl"
+#   HP-UX 9 (HP C)              : make CFLAGS="-Aa -D_HPUX_SOURCE -O" \
+#                                   XINC=-I/usr/include/X11R5 XLIBS="-L/usr/lib/X11R5 -lX11"
+#   Digital UNIX, Tru64 (DEC C) : make CFLAGS="-O -std1"
+#   SunOS 4 (OpenWindows)       : make CC=gcc XINC=-I/usr/openwin/include \
+#                                   XLIBS="-L/usr/openwin/lib -lX11"
+#   AIX (gcc, PowerPC)          : make CC=gcc CFLAGS="-O -mcpu=powerpc -mno-fused-madd"
+#   IRIX 6.5 (MIPSpro)          : make XINC= XLIBS=-lX11
 
 CC = cc
 CFLAGS = -O
@@ -23,7 +28,7 @@ CORE = control.o fullscrn.o game.o gdrv.o grpdata.o highscor.o loader.o \
 	tsolotgt.o tsound.o ttbllay.o ttbmsg.o ttextbox.o ttimer.o ttripwir.o \
 	twall.o util.o zdrv.o
 
-XOBJS = xmain.o xvideo.o ostime.o
+XOBJS = xmain.o xvideo.o xmenu.o ostime.o
 
 all: x11ball
 
@@ -40,6 +45,9 @@ xmain.o: xmain.c
 
 xvideo.o: xvideo.c
 	$(CC) $(CFLAGS) $(XINC) -c xvideo.c
+
+xmenu.o: xmenu.c
+	$(CC) $(CFLAGS) $(XINC) -c xmenu.c
 
 ostime.o: ostime.c
 	$(CC) $(CFLAGS) $(XINC) -c ostime.c

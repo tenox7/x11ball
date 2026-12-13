@@ -995,7 +995,7 @@ static void tag_SetComponent(component_tag *tag, TPinballComponent *comp)
 {
 	tag->Component = comp != NULL && kind_derives(comp->vt->kind, tag->Kind) ? comp : NULL;
 	if (comp)
-		assert(tag->Component && "Wrong component type");
+		assert(tag->Component); /* "Wrong component type" */
 }
 
 void control_ClearLinks(void)

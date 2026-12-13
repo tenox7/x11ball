@@ -107,7 +107,7 @@ void fullscrn_SetResolution(int value)
 {
 	if (!pb_FullTiltMode || pb_FullTiltDemoMode)
 		value = 0;
-	assert(value >= 0 && value <= 2 && "Resolution value out of bounds");
+	assert(value >= 0 && value <= 2); /* "Resolution value out of bounds" */
 	fullscrn_resolution = value;
 }
 

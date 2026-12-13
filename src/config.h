@@ -9,6 +9,19 @@
 #include <stdio.h>
 #include <math.h>
 
+/* SunOS 4 stdio.h lacks these (C89 has them there). */
+#ifndef SEEK_SET
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+#endif
+
+/* SunOS 4 libc has no memmove. Its bcopy copies overlapping areas. */
+#if defined(sun) && !defined(__SVR4) && !defined(__svr4__)
+void bcopy();
+#define memmove(d, s, n) bcopy((char *)(s), (char *)(d), (int)(n))
+#endif
+
 /* int is 32 bits and short is 16 bits on every target. long can be 64 bits
    (Alpha, Itanium and x86-64 Unix), so it is not used for file data. */
 typedef unsigned char u8;

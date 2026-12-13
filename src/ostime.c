@@ -1,6 +1,7 @@
 /* ostime.c - the clock, and a wait for X input or the time. Unix and VMS.
    ANSI C89. */
 
+#include <stddef.h>
 #include <X11/Xlib.h>
 #include "ostime.h"
 
@@ -61,6 +62,10 @@ void os_clear_input(Display *dpy)
 #ifdef X11B_SELECT_H
 #include <sys/select.h>
 #endif
+#include <string.h> /* memset, for FD_ZERO */
+#ifdef _AIX
+#include <strings.h> /* bzero, for FD_ZERO */
+#endif
 
 double os_now_ms(void)
 {
@@ -81,7 +86,8 @@ void os_wait(Display *dpy, int ms)
 	FD_SET(fd, &fds);
 	tv.tv_sec = ms / 1000;
 	tv.tv_usec = (ms % 1000) * 1000;
-	select(fd + 1, &fds, NULL, NULL, &tv);
+	/* void *: HP-UX 9 declares the sets as int *, others as fd_set *. */
+	select(fd + 1, (void *)&fds, NULL, NULL, &tv);
 }
 
 void os_clear_input(Display *dpy)

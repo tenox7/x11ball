@@ -78,22 +78,22 @@ int TEdgeManager_increment_box_y(TEdgeManager *self, int y)
 void TEdgeManager_add_edge_to_box(TEdgeManager *self, int x, int y, TEdgeSegment *edge)
 {
 	ptrvec *list;
-	assert((unsigned)x < (unsigned)self->MaxBoxX && (unsigned)y < (unsigned)self->MaxBoxY &&
-		"Box coordinates out of range");
+	/* "Box coordinates out of range" */
+	assert((unsigned)x < (unsigned)self->MaxBoxX && (unsigned)y < (unsigned)self->MaxBoxY);
 
 	list = &self->BoxArray[x + y * self->MaxBoxX].EdgeList;
-	assert(ptrvec_find(list, edge) < 0 && "Duplicate inserted into box");
+	assert(ptrvec_find(list, edge) < 0); /* "Duplicate inserted into box" */
 	ptrvec_push(list, edge);
 }
 
 void TEdgeManager_add_field_to_box(TEdgeManager *self, int x, int y, field_effect_type *field)
 {
 	ptrvec *list;
-	assert((unsigned)x < (unsigned)self->MaxBoxX && (unsigned)y < (unsigned)self->MaxBoxY &&
-		"Box coordinates out of range");
+	/* "Box coordinates out of range" */
+	assert((unsigned)x < (unsigned)self->MaxBoxX && (unsigned)y < (unsigned)self->MaxBoxY);
 
 	list = &self->BoxArray[x + y * self->MaxBoxX].FieldList;
-	assert(ptrvec_find(list, field) < 0 && "Duplicate inserted into box");
+	assert(ptrvec_find(list, field) < 0); /* "Duplicate inserted into box" */
 	ptrvec_push(list, field);
 }
 

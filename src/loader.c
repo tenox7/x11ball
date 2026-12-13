@@ -51,9 +51,7 @@ static errorMsg loader_loader_errors[] =
 };
 
 static int loader_sound_count = 1;
-static int loader_loader_sound_count;
 DatFile *loader_loader_table;
-static DatFile *loader_sound_record_table;
 static soundListStruct loader_sound_list[65];
 
 
@@ -128,7 +126,6 @@ void loader_loadfrom(DatFile *datFile)
 	int groupIndex;
 
 	loader_loader_table = datFile;
-	loader_sound_record_table = loader_loader_table;
 
 	for (groupIndex = 0; groupIndex < datFile->Groups.count; ++groupIndex)
 	{
@@ -145,7 +142,6 @@ void loader_loadfrom(DatFile *datFile)
 			}
 		}
 	}
-	loader_loader_sound_count = loader_sound_count;
 }
 
 void loader_unload(void)

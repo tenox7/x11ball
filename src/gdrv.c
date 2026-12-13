@@ -20,7 +20,7 @@ gdrv_bitmap8 *gdrv_bitmap8_new(int width, int height, int indexed, int bmpBuff)
 
 void gdrv_bitmap8_init(gdrv_bitmap8 *self, int width, int height, int indexed, int bmpBuff)
 {
-	assert(width >= 0 && height >= 0 && "Negative bitmap8 dimensions");
+	assert(width >= 0 && height >= 0); /* "Negative bitmap8 dimensions" */
 
 	self->Width = width;
 	self->Height = height;
@@ -50,7 +50,7 @@ void gdrv_bitmap8_init_hdr(gdrv_bitmap8 *self, const dat8BitBmpHeader *header)
 {
 	int sizeInBytes;
 
-	assert(header->Width >= 0 && header->Height >= 0 && "Negative bitmap8 dimensions");
+	assert(header->Width >= 0 && header->Height >= 0); /* "Negative bitmap8 dimensions" */
 
 	if (dat8BitBmpHeader_IsFlagSet(header, bmp8Flags_Spliced))
 		self->BitmapType = BitmapTypes_Spliced;
@@ -75,13 +75,13 @@ void gdrv_bitmap8_init_hdr(gdrv_bitmap8 *self, const dat8BitBmpHeader *header)
 	{
 		if (self->BitmapType == BitmapTypes_RawBitmap)
 		{
-			assert((self->Width % 4 == 0 || dat8BitBmpHeader_IsFlagSet(header, bmp8Flags_RawBmpUnaligned)) &&
-				"Wrong raw bitmap align flag");
+			/* "Wrong raw bitmap align flag" */
+			assert(self->Width % 4 == 0 || dat8BitBmpHeader_IsFlagSet(header, bmp8Flags_RawBmpUnaligned));
 		}
 		if (self->Width % 4)
 			self->IndexedStride = self->Width - self->Width % 4 + 4;
 		sizeInBytes = self->Height * self->IndexedStride;
-		assert(sizeInBytes == header->Size && "Wrong bitmap8 size");
+		assert(sizeInBytes == header->Size); /* "Wrong bitmap8 size" */
 	}
 
 	self->IndexedBmpPtr = (char *)xmalloc((size_t)sizeInBytes);
@@ -115,7 +115,7 @@ void gdrv_bitmap8_ScaleIndexed(gdrv_bitmap8 *self, float scaleX, float scaleY)
 
 	if (!self->IndexedBmpPtr)
 	{
-		assert(0 && "Scaling non-indexed bitmap");
+		assert(self->IndexedBmpPtr != NULL); /* "Scaling non-indexed bitmap" */
 		return;
 	}
 
@@ -288,8 +288,8 @@ void gdrv_ApplyPalette(gdrv_bitmap8 *bmp)
 
 	if (bmp->BitmapType == BitmapTypes_None)
 		return;
-	assert(bmp->BitmapType != BitmapTypes_Spliced && "gdrv: wrong bitmap type");
-	assert(bmp->IndexedBmpPtr != NULL && "gdrv: non-indexed bitmap");
+	assert(bmp->BitmapType != BitmapTypes_Spliced); /* "gdrv: wrong bitmap type" */
+	assert(bmp->IndexedBmpPtr != NULL); /* "gdrv: non-indexed bitmap" */
 
 	/* Apply palette, flip horizontally */
 	dst = bmp->BmpBufPtr1;
